@@ -1,4 +1,4 @@
-name: Auto‑add issue (or PR) to classic project
+name: Auto‑add issue (or PR) to classic project “test2”
 
 # События, при которых будет запускаться workflow
 on:
@@ -11,19 +11,19 @@ on:
 permissions:
   contents:            read
   issues:              write
-  repository-projects: write   # <-- правильный ключ для доступа к classic‑project
+  repository-projects: write   # правильный ключ для доступа к classic‑project
 
 jobs:
   add-to-project:
     runs-on: ubuntu-latest
     steps:
-      - name: Добавить задачу в проект и переместить в колонку «To Do»
+      - name: Добавить задачу в проект «test2» и переместить в колонку «To Do»
         uses: actions/github-script@v7
         with:
           script: |
             // ==== Параметры проекта ====
-            const projectId   = 12345;          // ← замените на ID вашего Classic‑проекта
-            const targetCol   = 'To Do';       // название колонки‑назначения
+            const projectName = 'test2';      // название проекта
+            const targetCol   = 'To Do';     // колонка‑назначение
 
             // ==== Определяем номер задачи (Issue или PR) ====
             const number = context.payload.issue?.number
@@ -33,13 +33,41 @@ jobs:
               return;
             }
 
+            // ==== Находим ID проекта по его названию ====
+            // Сначала ищем в репозитории, затем (при необходимости) в организации
+            let projectId = null;
+
+            // Поиск в репозитории
+            const repoProjects = await github.rest.projects.listForRepo({
+              owner: context.repo.owner,
+              repo:  context.repo.repo,
+            });
+            const repoProj = repoProjects.data.find(p => p.name === projectName);
+            if (repoProj) {
+              projectId = repoProj.id;
+            } else {
+              // Поиск в организации (если проект создан на уровне org)
+              const orgProjects = await github.rest.projects.listForOrg({
+                org: context.repo.owner,
+              });
+              const orgProj = orgProjects.data.find(p => p.name === projectName);
+              if (orgProj) {
+                projectId = orgProj.id;
+              }
+            }
+
+            if (!projectId) {
+              core.setFailed(`Проект «${projectName}» не найден в репозитории или организации.`);
+              return;
+            }
+
             // ==== Получаем список колонок проекта ====
             const cols = await github.rest.projects.listColumns({
               project_id: projectId,
             });
             const dest = cols.data.find(c => c.name === targetCol);
             if (!dest) {
-              core.setFailed(`Колонка «${targetCol}» не найдена в проекте ${projectId}.`);
+              core.setFailed(`Колонка «${targetCol}» не найдена в проекте «${projectName}».`);
               return;
             }
 
@@ -54,15 +82,15 @@ jobs:
             });
 
             if (exists) {
-              console.log(`Карточка #${number} уже присутствует в проекте ${projectId}.`);
+              console.log(`Карточка #${number} уже присутствует в проекте «${projectName}».`);
               return;
             }
 
             // ==== Создаём новую карточку в целевой колонке ====
             await github.rest.projects.createCard({
-              column_id: dest.id,
-              content_id: context.payload.issue?.id
+              column_id:   dest.id,
+              content_id:  context.payload.issue?.id
                          || context.payload.pull_request?.id,
               content_type: 'Issue',   // для PR тоже используется тип Issue
             });
-            console.log(`Issue/PR #${number} добавлен в колонку «${targetCol}».`);
+            console.log(`Issue/PR #${number} добавлен в проект «${projectName}», колонка «${targetCol}».`);
