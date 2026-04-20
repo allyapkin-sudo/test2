@@ -1,64 +1,65 @@
-name: Move project card on Milestone change
+name: Auto‑add issue (or PR) to project
+# Срабатывает при создании Issue/PR и при изменении Milestone.
 on:
   issues:
-    types: [milestoned]          # событие, когда к Issue привязывают Milestone
+    types: [opened, milestoned]   # новое Issue или привязка Milestone
   pull_request:
-    types: [opened, closed]      # (опционально) перемещать карточку PR
+    types: [opened]                # (опционально) новые PR
 
 jobs:
-  move-card:
+  add-to-project:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: write
-      projects: write           # необходимы права на изменение проекта
+      projects: write               # нужны права на изменение проекта
     steps:
-      - name: Переместить карточку в колонку «To Do»
+      - name: Добавить задачу в проект и переместить в колонку «To Do»
         uses: actions/github-script@v7
         with:
           script: |
-            const projectId = 12345;               // <-- замените на ваш ID проекта
-            const targetColumn = 'To Do';           // название колонки назначения
+            // ==== Параметры проекта ====
+            const projectId   = 12345;          // ← замените на ID вашего Classic‑проекта
+            const targetCol   = 'To Do';       // название колонки‑назначения
 
-            // Получаем номер Issue/PR из контекста
-            const itemNumber = context.payload.issue?.number
-                               || context.payload.pull_request?.number;
-            if (!itemNumber) {
+            // ==== Определяем номер задачи (Issue или PR) ====
+            const number = context.payload.issue?.number
+                         || context.payload.pull_request?.number;
+            if (!number) {
               console.log('Номер задачи не найден – пропуск.');
               return;
             }
 
-            // Находим карточку в проекте
+            // ==== Получаем список колонок проекта ====
+            const cols = await github.rest.projects.listColumns({
+              project_id: projectId,
+            });
+            const dest = cols.data.find(c => c.name === targetCol);
+            if (!dest) {
+              core.setFailed(`Колонка «${targetCol}» не найдена в проекте ${projectId}.`);
+              return;
+            }
+
+            // ==== Проверяем, существует ли уже карточка ====
             const cards = await github.rest.projects.listCards({
-              column_id: undefined,                 // будем искать по всему проекту
+              column_id: undefined,
               project_id: projectId,
             });
-
-            const card = cards.data.find(c => {
-              // В карточке может быть issue_url или content_url
+            const exists = cards.data.some(c => {
               const url = c.content_url || c.note;
-              return url && url.endsWith(`issues/${itemNumber}`);
+              return url && url.endsWith(`issues/${number}`);
             });
 
-            if (!card) {
-              console.log(`Карточка для #${itemNumber} не найдена в проекте ${projectId}.`);
+            if (exists) {
+              console.log(`Карточка #${number} уже присутствует в проекте ${projectId}.`);
               return;
             }
 
-            // Находим колонку‑назначение
-            const columns = await github.rest.projects.listColumns({
-              project_id: projectId,
+            // ==== Создаём новую карточку в целевой колонке ====
+            await github.rest.projects.createCard({
+              column_id: dest.id,
+              content_id: context.payload.issue?.id
+                         || context.payload.pull_request?.id,
+              content_type: 'Issue',   // для PR тоже используется тип Issue
             });
-            const destColumn = columns.data.find(col => col.name === targetColumn);
-            if (!destColumn) {
-              console.log(`Колонка «${targetColumn}» не найдена в проекте ${projectId}.`);
-              return;
-            }
-
-            // Перемещаем карточку
-            await github.rest.projects.moveCard({
-              card_id: card.id,
-              position: 'top',
-              column_id: destColumn.id,
-            });
-            console.log(`Карточка #${itemNumber} перемещена в колонку «${targetColumn}».`);
+            console.log(`Issue/PR #${number} добавлен в колонку «${targetCol}».`);
