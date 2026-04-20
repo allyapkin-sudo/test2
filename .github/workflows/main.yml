@@ -22,7 +22,7 @@ jobs:
         with:
           script: |
             // ==== Параметры проекта ====
-            const projectName = 'test2';      // название проекта
+            const projectName = '6';      // название проекта
             const targetCol   = 'To Do';     // колонка‑назначение
 
             // ==== Определяем номер задачи (Issue или PR) ====
