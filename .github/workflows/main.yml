@@ -1,18 +1,21 @@
-name: Auto‑add issue (or PR) to project
-# Срабатывает при создании Issue/PR и при изменении Milestone.
+name: Auto‑add issue (or PR) to classic project
+
+# События, при которых будет запускаться workflow
 on:
   issues:
     types: [opened, milestoned]   # новое Issue или привязка Milestone
   pull_request:
     types: [opened]                # (опционально) новые PR
 
+# Права, необходимые для работы с классическими проектами
+permissions:
+  contents:            read
+  issues:              write
+  repository-projects: write   # <-- правильный ключ для доступа к classic‑project
+
 jobs:
   add-to-project:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      issues: write
-      projects: write               # нужны права на изменение проекта
     steps:
       - name: Добавить задачу в проект и переместить в колонку «To Do»
         uses: actions/github-script@v7
